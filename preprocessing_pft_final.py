@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import calendar
 import os
+from collections import Counter
 
 
 # ---------------------------------------------------------------------------
@@ -236,14 +237,13 @@ sVars = ['abm', # cat
          'CANYON_HWR', # 3*1544*1592
         #  'cft', # 1D
          'CONST_FERTNITRO_CFT', # 2*1544*1592 
-         'CONST_GRAZING', 
+         'CONST_GRAZING',
          'CONST_HARVEST_SH1', 'CONST_HARVEST_SH2', 'CONST_HARVEST_SH3', 'CONST_HARVEST_VH1', 'CONST_HARVEST_VH2', 
-         'WTROAD_PERV', 'WTLUNIT_ROOF', # 3*1544*1592
          'CV_IMPROAD', 'CV_ROOF', 'CV_WALL',# 5*3*1544*1592
-         'Dsmax', 
+         # 'Dsmax',  # not in surface file 
          'EF1_BTR', 'EF1_CRP', 'EF1_FDT', 'EF1_FET', 'EF1_GRS', 'EF1_SHR', 
          'EM_IMPROAD', 'EM_PERROAD', 'EM_ROOF', 'EM_WALL', # 3*1544*1592
-         'F0', 'FMAX', 
+         'FMAX', 
          'gdp',
          # 'GLACIER_REGION', # cat
          # 'GLC_MEC', # 1D
@@ -254,13 +254,12 @@ sVars = ['abm', # cat
         #  'mxsoil_color', # -D 
         # 'natpft', # 1D
          'NLEV_IMPROAD',  # 3*1544*1592
-         'P3',
          'PCT_CFT', # 2*1544*1592
-         'PCT_CROP', 'PCT_NATVEG', 'PCT_GLACIER', 'PCT_GLC_GIC', 'PCT_GLC_ICESHEET', 'PCT_LAKE', 'PCT_WETLAND', 'peatf',
+         'PCT_CROP', 'PCT_NATVEG', 'PCT_GLACIER', 'PCT_LAKE', 'PCT_WETLAND', 'peatf',
          'PCT_URBAN', # 3*1544*1592   
         #  'PFTDATA_MASK', # bool          
          'PCT_NAT_PFT', # 15*1544*1592
-         'PCT_GLC_MEC', 'PCT_GLC_MEC_GIC', 'PCT_GLC_MEC_ICESHEET', # 10*1544*1592         
+         'PCT_GLC_MEC', # 10*1544*1592         
          'SLOPE', 'SOIL_COLOR', 'STD_ELEV', 'zbedrock',          
          'T_BUILDING_MIN', 'THICK_ROOF', 'THICK_WALL',# 3*1544*1592
          'TK_IMPROAD', 'TK_ROOF', 'TK_WALL',# 5*3*1544*1592
@@ -268,10 +267,8 @@ sVars = ['abm', # cat
          'UNREPRESENTED_CFT_LULCC', # 2*1544*1592
          'UNREPRESENTED_PFT_LULCC', # 15*1544*1592
         #  'URBAN_REGION_ID',  # cat
-        'Ws',
         'WIND_HGT_CANYON', 'WTROAD_PERV', 'WTLUNIT_ROOF', # 3*1544*1592
-         'ORGANIC', 'PCT_CLAY', 'PCT_SAND', # 10*1544*1592
-         'ZWT0'
+         'ORGANIC', 'PCT_CLAY', 'PCT_SAND' # 10*1544*1592
          ]
 
 iVars = ['availc', 'cpool', 'npool', 
@@ -301,10 +298,12 @@ outDir = "postprocessing"
 
 
 # directories
-iniData = Dataset(rf"input_files\eclm_params_files\spinup_folder\1x1_wuestebach_east_spinup.clm2.r.2359-01-01-00000.nc")
+iniData = Dataset(os.path.join("input_files", "eclm_params_files", "spinup_folder",
+                             "1x1_wuestebach_east_spinup.clm2.r.2359-01-01-00000.nc"))
 # the monthly forcing statistics just created (FLDS01.nc ... WIND12.nc, vars mean/std/max/min)
 ForcingDir = diro
-SurfaceDir = f"input_files\eclm_params_files\surface_folder\surfdata_1x1_wuestebach_east_hist_78pfts_CMIP6_simyr2000_c190919.nc"
+SurfaceDir = os.path.join("input_files", "eclm_params_files", "surface_folder",
+                           "surfdata_1x1_wuestebach_east_hist_78pfts_CMIP6_simyr2000_c190919.nc")
 
 # pre-load the monthly forcing statistics once: var_name = fvar + tmonth + '_' + sta_var
 forcingStats = {}
@@ -417,7 +416,7 @@ for p in range(len(iniData['leafc'])):
                 allVarsList.append(svar+'_'+str(c+1))
                 allVarsData.append(data)
         
-        elif svar in ['ORGANIC', 'PCT_CLAY', 'PCT_SAND', 'PCT_GLC_MEC', 'PCT_GLC_MEC_GIC', 'PCT_GLC_MEC_ICESHEET', 'TOPO_GLC_MEC']:
+        elif svar in ['ORGANIC', 'PCT_CLAY', 'PCT_SAND', 'PCT_GLC_MEC', 'TOPO_GLC_MEC']:
             # 10*1544*1592
             for d in range(10):
                 data = surfData[svar][d,:,:]
@@ -433,15 +432,38 @@ for p in range(len(iniData['leafc'])):
             allVarsData.append(data)
     
     for ivar in iVars:
-        data = iniData[ivar][p,:,:]
+        data = iniData[ivar][p]
         data = np.where(np.isnan(refData), np.nan, data)
         allVarsList.append(ivar)
         allVarsData.append(data)
         
     
-    allVarsData = np.array(allVarsData)
+    # --- reshape allVarsData -------------------------------------------
+    # The appended arrays do not all have the same rank (e.g. (lat, lon),
+    # (1, lat, lon) or a scalar), so np.array(allVarsData) fails with
+    # "inhomogeneous shape". Flatten every entry to a 1-D vector of the grid
+    # size first, broadcast scalars, then stack.
+    sizes = Counter(int(np.size(np.asarray(d))) for d in allVarsData)
+    refSize = sizes.most_common(1)[0][0]
+
+    flatData = []
+    flatNames = []
+    for vname, vdata in zip(allVarsList, allVarsData):
+        arr = np.ravel(np.asarray(vdata, dtype=np.float64))
+        if arr.size == refSize:
+            flatData.append(arr)
+            flatNames.append(vname)
+        elif arr.size == 1:
+            flatData.append(np.full(refSize, arr[0], dtype=np.float64))
+            flatNames.append(vname)
+        else:
+            print('WARNING: skipping %s, size %d != grid size %d'
+                  % (vname, arr.size, refSize))
+
+    allVarsData = np.array(flatData, dtype=np.float64)
+    allVarsList = flatNames
     print(allVarsData.shape)
-    
+
     fAllVarsData = allVarsData.reshape(allVarsData.shape[0], -1)
     print(fAllVarsData.shape)
     

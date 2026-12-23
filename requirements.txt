@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------------------
+# ML spinup emulator (CLM5) - pinned dependencies
+# ---------------------------------------------------------------------------
+# Verified environment: Python 3.13 (Windows x64), `pip check` -> no conflicts.
+#
+# IMPORTANT: the TensorFlow scripts use the legacy Keras 2 API, e.g.
+#     from tensorflow.keras.optimizers.legacy import Adam
+#     model.save(path, save_format='tf')
+# which no longer exists in Keras 3 (bundled with TensorFlow >= 2.16).
+# Therefore TF is paired with the `tf-keras` (Keras 2) package and the
+# environment variable TF_USE_LEGACY_KERAS=1 MUST be set before TensorFlow is
+# imported:
+#     Windows : set TF_USE_LEGACY_KERAS=1
+#     Linux   : export TF_USE_LEGACY_KERAS=1
+# (in the project venv this is already handled by
+#  .venv/Lib/site-packages/tf_use_legacy_keras.pth)
+#
+# Faithful-to-original alternative: on Python 3.9-3.11 the code runs unmodified
+# with tensorflow==2.15.1 (bundled Keras 2.15) - no shim/env var needed.
+# ---------------------------------------------------------------------------
+
+# --- Deep learning / hyper-parameter tuning -------------------------------
+tensorflow==2.20.0
+tf-keras==2.20.1
+keras==3.16.0
+optuna==3.6.2
+optuna-integration==3.6.0        # provides optuna.integration.TFKerasPruningCallback
+
+# --- Numeric / data stack (numpy 2.x compatible with TF 2.20) --------------
+numpy==2.2.6
+pandas==2.3.3
+scipy==1.18.1
+scikit-learn==1.10.0
+
+# --- Metrics / plotting ----------------------------------------------------
+permetrics==2.1.0                # RegressionMetric (nRMSE)
+matplotlib==3.9.4                # last line before colormap API removals
+mpl-scatter-density==0.8
+pydot==4.0.1                     # plotting of keras models (needs graphviz binary)
+
+# --- Climate data I/O / geo plotting (preprocessing, prediction, plotting) --
+xarray==2026.12.0
+netCDF4==1.7.6
+cftime==1.6.7
+cartopy==0.26.0

@@ -8,8 +8,10 @@ import calendar
 import os
 
 
+# ---------------------------------------------------------------------------
 # Forcings
-# # Variables:
+# ---------------------------------------------------------------------------
+# Variables:
 #     FLDS - Downward_longwave_radiation, Wm-2, 12*1544*1592
 #     FSDS - Downward_shortwave_radiation, Wm-2, 12*1544*1592
 #     PRECTmms - Instantaneous_precipitation, mm/s, 12*1544*1592
@@ -18,113 +20,117 @@ import os
 #     TBOT - Temperature, K, 12*1544*1592
 #     WIND - Wind_speed, m/s, 12*1544*1592
 
-# # maximum, minimum, mean and standard deviation of monthly Vars
-# fVars = ['FLDS', 'FSDS', 'PRECTmms', 'PSRF', 'RH', 'TBOT', 'WIND']
-# Units = ['Wm-2', 'Wm-2', 'mm', 'Pa', '%', 'K', 'm/s']
-# Names = ['downward longwave radiation', 'downward shortwave radiation', 
-#          'precipitation', 'surface pressure', 'relative humidity', 'temperature', 'wind speed']
+# maximum, minimum, mean and standard deviation of monthly Vars
+fVars = ['FLDS', 'FSDS', 'PRECTmms', 'PSRF', 'RH', 'TBOT', 'WIND']
+Units = ['Wm-2', 'Wm-2', 'mm', 'Pa', '%', 'K', 'm/s']
+Names = ['downward longwave radiation', 'downward shortwave radiation',
+         'precipitation', 'surface pressure', 'relative humidity', 'temperature', 'wind speed']
+staVars = ['mean', 'std', 'max', 'min']
 
-# diri = "/p/largedata/jicg41/chenh/ML_spinUp/forcings/monthly/"
-# diro = "/p/largedata/jicg41/chenh/ML_spinUp/forcings/"
+# input: the monthly forcing files (one sub-folder per year, or a flat folder)
+# output: one file per variable and month (e.g. FLDS01.nc) holding mean/std/max/min
+diri = os.path.join("input_files", "eclm_params_files", "forcings_folder")
+diro = os.path.join("input_files", "eclm_params_files", "forcings_monthly")
+os.makedirs(diro, exist_ok=True)
 
-# paths = sorted(glob(diri+'*.nc'))
+paths = sorted(glob(os.path.join(diri, '*', '*.nc'))) or sorted(glob(os.path.join(diri, '*.nc')))
+print(len(paths), 'forcing files found in', diri)
 
-# referNC = Dataset(diri+'1996.nc')
-# print(referNC)
-# lat2d = referNC['LATIXY'][:]
-# lon2d = referNC['LONGXY'][:]
+lat2d = None
+lon2d = None
+if len(paths) > 0:
+    referNC = Dataset(paths[0])
+    if 'LATIXY' in referNC.variables:
+        lat2d = np.array(referNC['LATIXY'][:])
+    if 'LONGXY' in referNC.variables:
+        lon2d = np.array(referNC['LONGXY'][:])
+    referNC.close()
 
-# for var in fVars:
-#     print(var)
-#     index = fVars.index(var)
-#     unit = Units[index]
-#     name = Names[index]    
-    
-    
-#     if var != 'PRECTmms':   
-#         allData = []     
-#         for file in paths:
-#             data = Dataset(file)
-#             allData.append(data[var])
-#             # dates = num2date(data['time'][:], units=data['time'].units, calendar=data['time'].calendar)
-#             # print(dates)
-#         allData = np.array(allData)        
-        
-#     else:
-#         allData = []
-#         # secs of the months
-#         year0 = 1995
-#         year1 = 2018
-        
-#         allSecs = []
-#         for year in range(year0, year1+1):
-#             for month in range(1, 13):
-#                 days = calendar.monthrange(year, month)[1]
-#                 secs = days*24.*60.*60.
-#                 allSecs.append(secs)
-#         # print(allSecs)
-#         allSecs = np.array(allSecs)   
-        
-#         for file in paths:
-#             data = Dataset(file)
-#             allData.append(data[var])
-#             # dates = num2date(data['time'][:], units=data['time'].units, calendar=data['time'].calendar)
-#             # print(dates)           
-#         allData = np.array(allData)         
-        
-#         mi=0
-#         for y in range(allData.shape[0]):
-#             for tm in range(allData.shape[1]):
-#                 allData[y,tm,:,:] = allData[y,tm,:,:] * allSecs[mi]
-#                 mi+=1                
-        
-#     for m in range(0,12):
-#         if m+1 < 10:
-#             tmonth = '0'+str(m+1)
-#         else:
-#             tmonth = str(m+1)
-        
-#         selData = allData[:,m,:,:]
-#         mean = np.mean(selData, axis=0)
-#         std = np.std(selData, axis=0)
-#         max = np.max(selData, axis=0)
-#         min = np.min(selData, axis=0)                
-        
-#         try: ncfile.close()
-#         except: pass
+# ---------------------------------------------------------------------------
+# create the monthly forcings: mean, std, max, min
+# ---------------------------------------------------------------------------
+for var in fVars:
+    print(var)
+    index = fVars.index(var)
+    unit = Units[index]
+    name = Names[index]
 
-#         ncfile =  Dataset(diro+var+tmonth+'.nc',mode='w',format='NETCDF4_CLASSIC')
-        
-#         lat_dim = ncfile.createDimension('lat', 1544)     # latitude axis
-#         lon_dim = ncfile.createDimension('lon', 1592) 
-        
-#         meanD = ncfile.createVariable('mean',np.float32,('lat','lon')) # note: unlimited dimension is leftmost
-#         meanD.units = unit
-#         meanD.standard_name = 'mean monthly' + name
-        
-#         stdD = ncfile.createVariable('std',np.float32,('lat','lon')) # note: unlimited dimension is leftmost
-#         stdD.units = unit
-#         stdD.standard_name = 'std monthly' + name
-        
-#         maxD = ncfile.createVariable('max',np.float32,('lat','lon')) # note: unlimited dimension is leftmost
-#         maxD.units = unit
-#         maxD.standard_name = 'max monthly' + name
-        
-#         minD = ncfile.createVariable('min',np.float32,('lat','lon')) # note: unlimited dimension is leftmost
-#         minD.units = unit
-#         minD.standard_name = 'min monthly' + name
+    allData = []
+    allMonths = []
+    allSecs = []
+
+    for file in paths:
+        data = Dataset(file)
+        dates = num2date(data['time'][:], units=data['time'].units, calendar=data['time'].calendar)
+        for ti, date in enumerate(dates):
+            allData.append(np.array(data[var][ti]))
+            allMonths.append(date.month)
+            # secs of the month
+            days = calendar.monthrange(date.year, date.month)[1]
+            allSecs.append(days*24.*60.*60.)
+        data.close()
+
+    allData = np.array(allData)
+    allMonths = np.array(allMonths)
+    allSecs = np.array(allSecs)
+
+    if var == 'PRECTmms':
+        for ti in range(allData.shape[0]):
+            allData[ti, :, :] = allData[ti, :, :] * allSecs[ti]
+
+    for m in range(0, 12):
+        if m+1 < 10:
+            tmonth = '0'+str(m+1)
+        else:
+            tmonth = str(m+1)
+
+        selData = allData[allMonths == m+1, :, :]
+        mean = np.mean(selData, axis=0)
+        std = np.std(selData, axis=0)
+        max = np.max(selData, axis=0)
+        min = np.min(selData, axis=0)
+
+        try: ncfile.close()
+        except: pass
+
+        ncfile = Dataset(os.path.join(diro, var+tmonth+'.nc'), mode='w', format='NETCDF4_CLASSIC')
+
+        nlat, nlon = mean.shape
+        lat_dim = ncfile.createDimension('lat', nlat)     # latitude axis
+        lon_dim = ncfile.createDimension('lon', nlon)     # longitude axis
+
+        if lat2d is not None and lon2d is not None and lat2d.shape == (nlat, nlon) and lon2d.shape == (nlat, nlon):
+            latD = ncfile.createVariable('LATIXY', np.float32, ('lat', 'lon'))
+            latD[:, :] = lat2d
+            lonD = ncfile.createVariable('LONGXY', np.float32, ('lat', 'lon'))
+            lonD[:, :] = lon2d
+
+        meanD = ncfile.createVariable('mean', np.float32, ('lat', 'lon')) # note: unlimited dimension is leftmost
+        meanD.units = unit
+        meanD.standard_name = 'mean monthly ' + name
+
+        stdD = ncfile.createVariable('std', np.float32, ('lat', 'lon')) # note: unlimited dimension is leftmost
+        stdD.units = unit
+        stdD.standard_name = 'std monthly ' + name
+
+        maxD = ncfile.createVariable('max', np.float32, ('lat', 'lon')) # note: unlimited dimension is leftmost
+        maxD.units = unit
+        maxD.standard_name = 'max monthly ' + name
+
+        minD = ncfile.createVariable('min', np.float32, ('lat', 'lon')) # note: unlimited dimension is leftmost
+        minD.units = unit
+        minD.standard_name = 'min monthly ' + name
+
+        meanD[:, :] = mean
+        stdD[:, :] = std
+        maxD[:, :] = max
+        minD[:, :] = min
+
+        print(ncfile)
+        ncfile.close()
+        print('Dataset is closed!')
 
 
-#         meanD[:,:] = mean
-#         stdD[:,:] = std
-#         maxD[:,:] = max
-#         minD[:,:] = min
-        
-#         print(ncfile)
-#         ncfile.close()
-#         print('Dataset is closed!')
-
-    
 # Surfaces
 ## Variables
     # F0 - maximum gridcell fractional inundated area, -, 1544*1592
@@ -201,7 +207,7 @@ import os
     # livestemc_storage, live stem C storage, gC/m^2
     # livestemc_xfer, live stem C transfer, gC/m^2
 
-    # livestemn, live stem N, gN/m^2
+    # livestemn, live stem N, gC/m^2
     # livestemn_storage, live stem N storage, gN/m^2
     # livestemn_xfer, live stem N transfer, gN/m^2
 
@@ -217,19 +223,16 @@ import os
     # totvegc, total vegetation carbon, excluding cpool, 	gC/m^2    
     
     # pco2_240, 10-day mean CO2 partial pressure, Pa (input?)    
-    # LAI240_VALUE, 240hr average of leaf area index (input?)
+    # LAI240_VALUE, 240hr average of leaf area index (input?)    
     
-    # tempavg_agnpp, Temp. Average AGNPP (input?)
-    # tempavg_bgnpp, Temp. Average BGNPP (input?)
+    # tempavg_agnpp, Temp. Average AGNPP (input?)    
+    # tempavg_bgnpp, Temp. Average BGNPP (input?)    
 
-
-fVars = ['FLDS', 'FSDS', 'PRECTmms', 'PSRF', 'RH', 'TBOT', 'WIND']
-staVars = ['mean', 'std', 'max', 'min']
 
 sVars = ['abm', # cat
          'ALB_IMPROAD_DIF', 'ALB_IMPROAD_DIR', 'ALB_PERROAD_DIF', 'ALB_PERROAD_DIR', # 2*3*1544*1592
          'ALB_ROOF_DIF', 'ALB_ROOF_DIR', 'ALB_WALL_DIF', 'ALB_WALL_DIR', # 2*3*1544*1592
-         'AREA', 'binfl', 
+         'AREA', 
          'CANYON_HWR', # 3*1544*1592
         #  'cft', # 1D
          'CONST_FERTNITRO_CFT', # 2*1544*1592 
@@ -237,7 +240,7 @@ sVars = ['abm', # cat
          'CONST_HARVEST_SH1', 'CONST_HARVEST_SH2', 'CONST_HARVEST_SH3', 'CONST_HARVEST_VH1', 'CONST_HARVEST_VH2', 
          'WTROAD_PERV', 'WTLUNIT_ROOF', # 3*1544*1592
          'CV_IMPROAD', 'CV_ROOF', 'CV_WALL',# 5*3*1544*1592
-         'Ds', 'Dsmax', 
+         'Dsmax', 
          'EF1_BTR', 'EF1_CRP', 'EF1_FDT', 'EF1_FET', 'EF1_GRS', 'EF1_SHR', 
          'EM_IMPROAD', 'EM_PERROAD', 'EM_ROOF', 'EM_WALL', # 3*1544*1592
          'F0', 'FMAX', 
@@ -293,46 +296,54 @@ iVars = ['availc', 'cpool', 'npool',
          'pco2_240', 'LAI240_VALUE', 'tempavg_agnpp', 'tempavg_bgnpp'   
          ] # 52
 
-inDir = "/p/largedata/jicg41/chenh/ML_spinUp"
-outDir = "/p/largedata/jicg41/chenh/ML_spinUp/samples4ai_PFT_final/"
+inDir = "input_files"
+outDir = "postprocessing"
 
-os.mkdir(outDir)
 
-iniData = Dataset(inDir+os.sep+'initinal_sates'+os.sep+'CLM5_rst_2d_joined.nc')
+# directories
+iniData = Dataset(rf"input_files\eclm_params_files\spinup_folder\1x1_wuestebach_east_spinup.clm2.r.2359-01-01-00000.nc")
+# the monthly forcing statistics just created (FLDS01.nc ... WIND12.nc, vars mean/std/max/min)
+ForcingDir = diro
+SurfaceDir = f"input_files\eclm_params_files\surface_folder\surfdata_1x1_wuestebach_east_hist_78pfts_CMIP6_simyr2000_c190919.nc"
+
+# pre-load the monthly forcing statistics once: var_name = fvar + tmonth + '_' + sta_var
+forcingStats = {}
+for fvar in fVars:
+    for m in range(1, 13):
+        if m < 10:
+            tm = '0'+str(m)
+        else:
+            tm = str(m)
+        fData = Dataset(os.path.join(ForcingDir, fvar+tm+'.nc'))
+        for sta_var in staVars:
+            var_name = fvar+tm+'_'+sta_var
+            forcingStats[var_name] = np.array(fData[sta_var][:], dtype=np.float32)
+        fData.close()
 
 # PFTs
 
-for p in range(0,16):
+for p in range(len(iniData['leafc'])):
     print(p)
     allVarsList = []
     allVarsData = []
     
-    refData = iniData['leafc'][p,:,:]
-    
-    for fvar0 in fVars:
-        fData0 = Dataset(inDir+os.sep+'forcings'+os.sep+fvar0+'.nc')
-        for sta_var in staVars:
-            var_name = fvar0+'_'+sta_var
-            data = fData0[sta_var][:]
-            data = np.where(np.isnan(refData), np.nan, data)
-            allVarsList.append(var_name)
-            allVarsData.append(data)
-    
+    #refData = iniData['leafc'][p,:,:]
+    refData = iniData['leafc'][p]
+
     for fvar in fVars:
         for m in range(1,13):
             if m<10:
                 tm = '0'+str(m)
             else:
                 tm = str(m)
-            fData = Dataset(inDir+os.sep+'forcings'+os.sep+fvar+tm+'.nc')
             for sta_var in staVars:
                 var_name = fvar+tm+'_'+sta_var
-                data = fData[sta_var][:]
+                data = forcingStats[var_name]
                 data = np.where(np.isnan(refData), np.nan, data)
                 allVarsList.append(var_name)
                 allVarsData.append(data)
     
-    surfData = Dataset(inDir+os.sep+'surface_files'+os.sep+'surfdata_joined.nc')
+    surfData = Dataset(SurfaceDir)
     for svar in sVars:
         if svar in ['MONTHLY_HEIGHT_BOT', 'MONTHLY_HEIGHT_TOP']:
             # 12*17*1544*1592
@@ -444,4 +455,3 @@ for p in range(0,16):
         pft = str(p+1)
             
     finalData.to_csv(outDir+os.sep+'pft'+pft+'.csv',index=False)
-    

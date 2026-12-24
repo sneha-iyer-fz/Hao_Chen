@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 import os
+from pathlib import Path
 
 import tensorflow as tf
 from tensorflow import keras
@@ -9,6 +10,7 @@ from tensorflow.keras import layers
 from tensorflow.keras.models import Model
 from tensorflow.keras.layers import Dense, Input, Dropout
 from sklearn.model_selection import train_test_split
+from scipy.stats import uniform
 from tensorflow.keras.optimizers.legacy import Adam
 
 print(tf.__version__)
@@ -108,7 +110,7 @@ def mlp_objective(trial, x_train, y_train, x_valid, y_valid, outdir):
 
 
 def dfSelCols(df, count):  # count: threshold of the number of unique value for each variable
-    
+    # selects columns with more than count unique values
     cols = df.columns.tolist()
     
     for col in cols:
@@ -118,20 +120,53 @@ def dfSelCols(df, count):  # count: threshold of the number of unique value for 
                       
     return df
 
+def augment_uniform(curDf, min_rows=10, seed=100, jitter_rel=1e-3):
+    """If curDf has fewer than min_rows rows, top it up to min_rows by
+    drawing each column uniformly between that column's min and max."""
+    n = curDf.shape[0]
+    if n >= min_rows:
+        return curDf, 0
+
+    rng = np.random.default_rng(seed)
+    n_new = min_rows - n
+    synth = {}
+
+    for col in curDf.columns:
+        s = pd.to_numeric(curDf[col], errors='coerce')
+        lo, hi = s.min(), s.max()
+
+        # non-numeric column -> fall back to the most frequent value
+        if not np.isfinite(lo) or not np.isfinite(hi):
+            synth[col] = np.full(n_new, curDf[col].mode().iloc[0])
+            continue
+
+        if hi > lo:
+            # uniform on [lo, hi]  (scipy: loc=min, scale=max-min)
+            synth[col] = uniform.rvs(loc=lo, scale=hi - lo,
+                                     size=n_new, random_state=rng)
+        else:
+            # constant column (e.g. n == 1): add a tiny bit of jitter
+            # so the copies are not exactly identical
+            span = abs(lo) * jitter_rel if lo != 0 else jitter_rel
+            synth[col] = lo + rng.uniform(-span, span, size=n_new)
+
+    synthDf = pd.DataFrame(synth, columns=curDf.columns)
+    out = pd.concat([curDf, synthDf], ignore_index=True)
+    return out, n_new
+
 
 # data inputs
-inDir = '/p/scratch/cjicg41/chenh/ML_spinup/samples4ai_PFT_final'
-outDir = '/p/scratch/cjicg41/chenh/ML_spinup/mlp_optuna_pft_final'
+inDir = 'postprocessing'
+outDir = 'nn_output'
 
 try:
-    os.mkdir(outDir)
-    os.mkdir(outDir + os.sep + 'models')
-    os.mkdir(outDir + os.sep + 'results')
-    os.mkdir(outDir + os.sep + 'trials')
-    os.mkdir(outDir + os.sep + 'inputs')    
-    os.mkdir(outDir + os.sep + 'predictions')
-    os.mkdir(outDir + os.sep + 'test_observations')
-    os.mkdir(outDir + os.sep + 'test_predictions')
+    os.makedirs(outDir, exist_ok=True)
+    os.makedirs(outDir + os.sep + 'models', exist_ok=True)
+    os.makedirs(outDir + os.sep + 'trials', exist_ok=True)
+    os.makedirs(outDir + os.sep + 'inputs', exist_ok=True)    
+    os.makedirs(outDir + os.sep + 'predictions', exist_ok=True)
+    os.makedirs(outDir + os.sep + 'test_observations', exist_ok=True)
+    os.makedirs(outDir + os.sep + 'test_predictions', exist_ok=True)
 except FileExistsError:
     pass
 
@@ -219,12 +254,11 @@ for i in range(1, 2):
         pft = 'pft0' + str(i)
     else:
         pft = 'pft' + str(i)
-    
-    try:
-        os.mkdir(outDir + os.sep + 'results' + os.sep + pft)
-        os.mkdir(outDir + os.sep + 'trials' + os.sep + pft)        
-    except FileExistsError:
-        pass
+
+    resultsDir = os.path.join(outDir + rf'\results\{pft}')
+    trialsDir = os.path.join(outDir + rf'\trials\{pft}')
+    os.makedirs(resultsDir, exist_ok=True)
+    os.makedirs(trialsDir, exist_ok=True)
 
     if pft in ['pft06']:
         continue
@@ -236,14 +270,16 @@ for i in range(1, 2):
         df1 = df1.drop(['LATIXY', 'LONGXY'], axis=1)       
         
         # selThres = int(df0.shape[0] * 0.8 * 0.01)        
-        selThres = 10
+        # selThres = 10
+        selThres = 1
          
         df = dfSelCols(df1, selThres)  
         
         sel_vars = df.columns.tolist()
 
-        ind = sel_vars.index("ZWT0")+1
-              
+        # TODO: what is ZWT0? pointer to the first target variable? can we choose another variable to split
+        # ind = sel_vars.index("ZWT0")+1
+        ind = sel_vars.index("ORGANIC_1")+1
         Xdf = df[sel_vars[:ind]]
         Ydf = df[sel_vars[ind:]]
         
@@ -271,8 +307,13 @@ for i in range(1, 2):
         
         #Train test split
         curDf = pd.concat([Xdf,Ydf], axis=1)
-              
-        df_train, df_test = train_test_split(curDf, test_size=0.2, random_state=100)
+        # sample data to increase data size if data size is less than 10 
+        curDf_sampled, n_aug = augment_uniform(curDf, min_rows=10, seed=100, jitter_rel=1e-3)
+        if n_aug:
+            print('WARNING: only %d rows for %s -> added %d uniform samples'
+                  % (curDf.shape[0] - n_aug, pft, n_aug))
+        
+        df_train, df_test = train_test_split(curDf_sampled, test_size=0.2, random_state=100)
         
         x_train, x_test = df_train[Xdf.columns], df_test[Xdf.columns]
         y_train, y_test = df_train[Ydf.columns], df_test[Ydf.columns]
@@ -302,7 +343,7 @@ for i in range(1, 2):
                                         study_name='MLP Regression')
         
         func = lambda trial: mlp_objective(trial, x_train_norm, y_train_norm, x_test_norm, y_test_norm, outDir+os.sep+'trials'+os.sep+pft)
-        
+
         mlp_study.optimize(func, n_trials=90)
         
         print("Number of finished trials: ", len(mlp_study.trials))
@@ -327,10 +368,14 @@ for i in range(1, 2):
         #     model = pickle.load(fin)
 
         model.summary()
-        
-        model.save(outDir + os.sep + 'models' + os.sep + pft + os.sep,
-                   save_format='tf')
-        
+        modelDir =  outDir + os.sep + 'models' + os.sep + pft + os.sep + 'saved_models'
+        os.makedirs(modelDir, exist_ok=True)
+        modelPathh5 = modelDir + os.sep + 'model.h5'
+        modelPathkeras = modelDir + os.sep + 'model.keras'
+        model.save(modelPathh5)
+        model.save(modelPathkeras)
+        print('model saved')
+        # TODO: completed debugging until here. 
         # Run predict with restored model
         all_predictions_norm = model.predict(inputs_norm)        
         test_predictions_norm = model.predict(x_test_norm)
